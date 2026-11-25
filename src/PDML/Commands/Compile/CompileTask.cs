@@ -2,6 +2,7 @@ using PDML.Common;
 using PDML.Compiler;
 using PDML.Compiler.Common;
 using PDML.Compiler.Diagnostics;
+using PDML.Compiler.Utility;
 using PDML.Generator.Abstractions;
 using PDML.Output;
 
@@ -11,14 +12,18 @@ internal class CompileTask : ITask<CompileResult, CompileSettings>
 {
     public Task<CompileResult> ExecuteAsync(CompileSettings settings)
     {
-        CodeGenerator generator = InitGenerator(settings.Generator, settings.Properties, settings.DllFolders);
+        ProjectConfig projectConfig = ProjectConfig.FindConfig(Directory.GetCurrentDirectory());
+
+        string projectRoot = projectConfig.GetProjectRoot(settings.RootPath, settings.UseStdin);
+        string[] dllFolders = projectConfig.GetDllPaths(settings.DllPaths);
+        Dictionary<string, string> properties = projectConfig.GetProperties(settings.Generator, settings.Properties);
+
+        CodeGenerator generator = InitGenerator(settings.Generator, properties, dllFolders);
 
         SourceFile[] sourceFiles = ReadFiles(settings.RootPath, settings.UseStdin);
         Compilation compilation = CompilerService.CompileEntryPoints(
             new DefaultDiagnosticService(),
-            settings.UseStdin
-                ? Directory.GetCurrentDirectory()
-                : settings.RootPath!,
+            projectRoot,
             sourceFiles
         );
 
@@ -47,7 +52,7 @@ internal class CompileTask : ITask<CompileResult, CompileSettings>
     }
 
 
-    private CodeGenerator InitGenerator(string generatorKey, ILookup<string, string>? properties, string[]? dllFolders)
+    private CodeGenerator InitGenerator(string generatorKey, Dictionary<string, string> properties, string[]? dllFolders)
     {
         GeneratorLoader.LookupPaths.Add(AppContext.BaseDirectory);
 

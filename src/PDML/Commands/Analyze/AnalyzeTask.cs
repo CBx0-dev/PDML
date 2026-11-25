@@ -1,6 +1,7 @@
 using PDML.Compiler;
 using PDML.Compiler.Common;
 using PDML.Compiler.Diagnostics;
+using PDML.Compiler.Utility;
 using PDML.Output;
 
 namespace PDML.Commands.Analyze;
@@ -9,12 +10,14 @@ internal sealed class AnalyzeTask : ITask<AnalyzeResult, AnalyzeSettings>
 {
     public Task<AnalyzeResult> ExecuteAsync(AnalyzeSettings settings)
     {
-        SourceFile[] sourceFiles = ReadFiles(settings.RootPath, settings.UseStdin);
+        ProjectConfig projectConfig = ProjectConfig.FindConfig(Directory.GetCurrentDirectory());
+
+        string projectRoot = projectConfig.GetProjectRoot(settings.RootPath, settings.UseStdin);
+
+        SourceFile[] sourceFiles = ReadFiles(projectRoot, settings.UseStdin);
         Compilation compilation = CompilerService.CompileEntryPoints(
             new DefaultDiagnosticService(),
-            settings.UseStdin
-            ? Directory.GetCurrentDirectory()
-            : settings.RootPath!,
+            projectRoot,
             sourceFiles
         );
 
@@ -58,7 +61,7 @@ internal sealed class AnalyzeTask : ITask<AnalyzeResult, AnalyzeSettings>
         {
             sourceFiles.Add(SourceFile.Read(file));
         }
-        
+
         return sourceFiles.ToArray();
     }
 

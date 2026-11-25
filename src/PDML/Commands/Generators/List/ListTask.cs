@@ -1,3 +1,4 @@
+using PDML.Compiler.Utility;
 using PDML.Generator.Abstractions;
 using PDML.Output;
 
@@ -7,7 +8,10 @@ internal sealed class ListTask : ITask<ListResult, ListSettings>
 {
     public Task<ListResult> ExecuteAsync(ListSettings settings)
     {
-        GeneratorLoader.LookupPaths.Add(AppContext.BaseDirectory);
+        ProjectConfig projectConfig = ProjectConfig.FindConfig(Directory.GetCurrentDirectory());
+
+        string[] dllFolders = projectConfig.GetDllPaths(settings.DllPaths);
+        GeneratorLoader.LookupPaths.AddRange(dllFolders);
 
         string? pathEnv = Environment.GetEnvironmentVariable("PDML_EXTENSIONS_PATH");
         if (pathEnv is not null)
@@ -15,11 +19,6 @@ internal sealed class ListTask : ITask<ListResult, ListSettings>
             GeneratorLoader.LookupPaths.AddRange(
                 pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             );
-        }
-
-        if (settings.DllFolders is not null)
-        {
-            GeneratorLoader.LookupPaths.AddRange(settings.DllFolders);
         }
 
         GeneratorLoader.LoadAssemblies();

@@ -25,35 +25,27 @@ public class CompilerService
         projectRoot = Path.GetFullPath(projectRoot);
 
         DiagnosticBag globalDiagnostics = _diagnosticService.CreateDiagnosticBag();
-        CollectModules(globalDiagnostics, sourceFiles);
-        foreach (ModuleInformation? information in _modules.Values)
-        {
-            if (information is null)
-            {
-                continue;
-            }
-
-            string modulePath = Path.GetFullPath(information.Module.Location.SourceFile.FilePath);
-            if (modulePath.StartsWith(projectRoot))
-            {
-                globalDiagnostics.Report(ParsingError.ModuleOutOfRoot, information.Module.Location, modulePath, projectRoot);
-            }
-        }
+        CollectModules(globalDiagnostics, projectRoot, sourceFiles);
 
         IReadOnlyList<BoundModule>? modules = BindModules(globalDiagnostics, projectRoot);
 
         return new Compilation(globalDiagnostics, modules);
     }
 
-    private void CollectModules(DiagnosticBag globalDiagnostics, IReadOnlyList<SourceFile> sourceFiles)
+    private void CollectModules(DiagnosticBag globalDiagnostics, string projectRoot, IReadOnlyList<SourceFile> sourceFiles)
     {
         foreach (SourceFile sourceFile in sourceFiles)
         {
-            CollectModule(globalDiagnostics, sourceFiles, sourceFile);
+            CollectModule(globalDiagnostics, projectRoot, sourceFiles, sourceFile);
         }
     }
 
-    private ModuleInformation? CollectModule(DiagnosticBag globalDiagnostics, IReadOnlyList<SourceFile> sourceFiles, string filePath)
+    private ModuleInformation? CollectModule(
+        DiagnosticBag globalDiagnostics,
+        string projectRoot,
+        IReadOnlyList<SourceFile> sourceFiles,
+        string filePath
+    )
     {
         if (_modules.TryGetValue(filePath, out ModuleInformation? existingInformation))
         {
@@ -71,10 +63,15 @@ public class CompilerService
             loadedSourceFile = SourceFile.Read(filePath);
         }
 
-        return CollectModule(globalDiagnostics, sourceFiles, loadedSourceFile);
+        return CollectModule(globalDiagnostics, projectRoot, sourceFiles, loadedSourceFile);
     }
 
-    private ModuleInformation? CollectModule(DiagnosticBag globalDiagnostics, IReadOnlyList<SourceFile> sourceFiles, SourceFile sourceFile)
+    private ModuleInformation? CollectModule(
+        DiagnosticBag globalDiagnostics,
+        string projectRoot,
+        IReadOnlyList<SourceFile> sourceFiles,
+        SourceFile sourceFile
+    )
     {
         if (_modules.TryGetValue(sourceFile.FilePath, out ModuleInformation? existingInformation))
         {
@@ -103,9 +100,9 @@ public class CompilerService
         };
         _modules.Add(sourceFile.FilePath, information);
 
-        foreach (string dependency in ResolveDependencies(globalDiagnostics, module))
+        foreach (string dependency in ResolveDependencies(globalDiagnostics, projectRoot, module))
         {
-            ModuleInformation? dependencyInformation = CollectModule(globalDiagnostics, sourceFiles, dependency);
+            ModuleInformation? dependencyInformation = CollectModule(globalDiagnostics, projectRoot, sourceFiles, dependency);
             if (dependencyInformation is not null)
             {
                 dependencies.Add(dependencyInformation);
@@ -136,7 +133,7 @@ public class CompilerService
         return module;
     }
 
-    private IEnumerable<string> ResolveDependencies(DiagnosticBag globalDiagnostics, Module module)
+    private IEnumerable<string> ResolveDependencies(DiagnosticBag globalDiagnostics, string projectRoot, Module module)
     {
         foreach (ImportMember member in module.Imports)
         {
@@ -152,6 +149,12 @@ public class CompilerService
                     module.Location.SourceFile.FilePath
                 );
 
+                continue;
+            }
+
+            if (!fullPath.StartsWith(projectRoot))
+            {
+                globalDiagnostics.Report(ParsingError.ModuleOutOfRoot, member.Location, relativePath, projectRoot);
                 continue;
             }
 

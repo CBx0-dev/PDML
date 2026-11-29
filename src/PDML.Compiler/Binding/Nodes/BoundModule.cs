@@ -38,12 +38,12 @@ public sealed class BoundModule : BoundNode
 
         type = Types.FirstOrDefault(type => type.Name == symbolName);
 
-        if (type is not null)
+        if (type is null)
         {
             alias = Aliases.FirstOrDefault(alias => alias.Name == symbolName);
         }
 
-        if (alias is not null)
+        if (alias is null)
         {
             @enum = Enums.FirstOrDefault(@enum => @enum.Name == symbolName);
         }

@@ -1,4 +1,6 @@
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using OmniSharp.Extensions.LanguageServer.Protocol;
+using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Server;
 using OmniSharp.Extensions.LanguageServer.Protocol.Window;
 using PDML.Compiler;
@@ -17,28 +19,7 @@ public sealed class CompilationService
     private readonly DocumentStoreService _documentStoreService;
     private readonly LspDiagnosticService _diagnosticService;
 
-    private Compilation? _current;
-
-    public Compilation Current
-    {
-        get
-        {
-            Compilation? current = Volatile.Read(ref _current);
-
-            if (current is null)
-            {
-                NextCompilation();
-                current = Volatile.Read(ref _current);
-            }
-
-            if (current is null)
-            {
-                throw new InvalidOperationException("Compilation should not be null at this point");
-            }
-
-            return current;
-        }
-    }
+    private readonly Lock _compilationLock = new Lock();
 
     public CompilationService(
         IWindowLanguageServer logger,
@@ -51,40 +32,38 @@ public sealed class CompilationService
         _documentStoreService = documentStoreService;
         _diagnosticService = new LspDiagnosticService();
 
-        _current = null;
-
         _logger.LogInfo("Compilation service created");
     }
 
     internal void NextCompilation()
     {
-        _logger.LogInfo("Compiling next compilation");
-        SourceFile[] sourceFiles = _documentStoreService.ReadAll();
-        Compilation compilation;
-        if (sourceFiles.Length == 0)
+        lock (_compilationLock)
         {
-            _logger.LogInfo("Producing empty compilation, because of the leak of source files");
-            compilation = Compilation.Empty(_diagnosticService.CreateDiagnosticBag());
-            Volatile.Write(ref _current, compilation);
-            return;
-        }
+            SourceFile[] openFiles = _documentStoreService.ReadAll();
+            WorkspaceProject[] projects = WorkspaceProjects.Discover(FindWorkspaceRoots(), message => _logger.LogError(message));
+            Dictionary<WorkspaceProject, Compilation> compilations = new Dictionary<WorkspaceProject, Compilation>();
+            foreach (WorkspaceProject project in projects)
+            {
+                SourceFile[] sources = WorkspaceProjects.ReadSources(project, projects, openFiles, message => _logger.LogError(message));
+                compilations[project] = sources.Length == 0
+                    ? Compilation.Empty(_diagnosticService.CreateDiagnosticBag())
+                    : CompilerService.CompileEntryPoints(_diagnosticService, project.Root, sources);
+            }
 
-        string? projectRoot = FindProjectRoot();
-        if (projectRoot is null)
-        {
-            _logger.LogError("Project root not found");
-            compilation = Compilation.Empty(_diagnosticService.CreateDiagnosticBag());
-            Volatile.Write(ref _current, compilation);
-            return;
+            foreach (SourceFile file in openFiles)
+            {
+                DocumentUri document = DocumentUri.FromFileSystemPath(file.FilePath);
+                WorkspaceProject? owner = WorkspaceProjects.FindOwner(projects, file.FilePath);
+                IEnumerable<Diagnostic> diagnostics = owner is not null && compilations.TryGetValue(owner, out Compilation? compilation)
+                    ? ((LspDiagnosticBag)compilation.Diagnostics).Where(diagnostic => diagnostic.Document == document)
+                    : [];
+                _server.TextDocument.PublishDiagnostics(new PublishDiagnosticsParams
+                {
+                    Diagnostics = new Container<Diagnostic>(diagnostics),
+                    Uri = document
+                });
+            }
         }
-
-        compilation = CompilerService.CompileEntryPoints(
-            _diagnosticService,
-            projectRoot,
-            sourceFiles
-        );
-        Volatile.Write(ref _current, compilation);
-        _logger.LogInfo("Compilation completed");
     }
 
     internal IReadOnlyList<Token> Tokenize(SourceFile sourceFile, out DiagnosticBag diagnostics)
@@ -93,20 +72,15 @@ public sealed class CompilationService
     internal Module? ParseModule(SourceFile sourceFile, out DiagnosticBag diagnostics)
         => CompilerService.ParseModule(_diagnosticService, sourceFile, out diagnostics);
 
-    internal string? FindProjectRoot()
+    internal IEnumerable<string> FindWorkspaceRoots()
     {
         Container<WorkspaceFolder>? folders = _server.ClientSettings.WorkspaceFolders;
-        if (folders is null)
+        if (folders is not null && folders.Any())
         {
-            return _server.ClientSettings.RootUri?.GetFileSystemPath() ?? _server.ClientSettings.RootPath;
+            return folders.Select(folder => folder.Uri.GetFileSystemPath()).ToArray();
         }
 
-        WorkspaceFolder? workspaceFolder = folders.FirstOrDefault();
-        if (workspaceFolder is null)
-        {
-            return _server.ClientSettings.RootUri?.GetFileSystemPath() ?? _server.ClientSettings.RootPath;
-        }
-
-        return workspaceFolder.Uri.GetFileSystemPath();
+        string? root = _server.ClientSettings.RootUri?.GetFileSystemPath() ?? _server.ClientSettings.RootPath;
+        return root is null ? [] : [root];
     }
 }

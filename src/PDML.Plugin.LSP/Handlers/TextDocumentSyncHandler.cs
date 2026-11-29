@@ -5,8 +5,6 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using OmniSharp.Extensions.LanguageServer.Protocol.Server;
 using OmniSharp.Extensions.LanguageServer.Protocol.Server.Capabilities;
-using PDML.Compiler;
-using PDML.Plugin.LSP.Diagnostics;
 using PDML.Plugin.LSP.Services;
 
 namespace PDML.Plugin.LSP.Handlers;
@@ -49,8 +47,8 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
 
     public override Task<Unit> Handle(DidOpenTextDocumentParams request, CancellationToken cancellationToken)
     {
-        _documentStoreService.Update(request.TextDocument.Uri);
-        Handle(request.TextDocument.Uri);
+        _documentStoreService.Update(request.TextDocument.Uri, request.TextDocument.Text);
+        _compilationService.NextCompilation();
 
         return Unit.Task;
     }
@@ -64,7 +62,7 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
         }
 
         _documentStoreService.Update(request.TextDocument.Uri, changes[0].Text);
-        Handle(request.TextDocument.Uri);
+        _compilationService.NextCompilation();
 
         return Unit.Task;
     }
@@ -72,30 +70,20 @@ public sealed class TextDocumentSyncHandler : TextDocumentSyncHandlerBase
     public override Task<Unit> Handle(DidSaveTextDocumentParams request, CancellationToken cancellationToken)
     {
         _documentStoreService.Update(request.TextDocument.Uri);
-        Handle(request.TextDocument.Uri);
+        _compilationService.NextCompilation();
 
         return Unit.Task;
     }
 
     public override Task<Unit> Handle(DidCloseTextDocumentParams request, CancellationToken cancellationToken)
     {
-        return Unit.Task;
-    }
-
-    private void Handle(DocumentUri document)
-    {
-        _compilationService.NextCompilation();
-
-        Compilation compilation = _compilationService.Current;
-        LspDiagnosticBag diagnostics = (LspDiagnosticBag)compilation.Diagnostics;
-
+        _documentStoreService.Remove(request.TextDocument.Uri);
         _server.TextDocument.PublishDiagnostics(new PublishDiagnosticsParams
         {
-            Diagnostics = new Container<Diagnostic>(
-                diagnostics.Where(diagnostic => diagnostic.Document == document)
-            ),
-            Uri = document,
+            Diagnostics = new Container<Diagnostic>(),
+            Uri = request.TextDocument.Uri
         });
-
+        _compilationService.NextCompilation();
+        return Unit.Task;
     }
 }

@@ -7,4 +7,8 @@
         <PackageTags>pdml;compiler;parser;lexer;ast</PackageTags>
     </PropertyGroup>
 
+    <ItemGroup Condition=" '$(TargetFramework)' == 'netstandard2.0' ">
+        <PackageReference Include="System.Text.Json" Version="9.0.23"/>
+    </ItemGroup>
+    
 </Project>

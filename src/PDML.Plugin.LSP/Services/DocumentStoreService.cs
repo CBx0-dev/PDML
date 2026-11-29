@@ -26,8 +26,7 @@ public sealed class DocumentStoreService
             return;
         }
 
-        SourceFile existing = _files[document];
-        _files[document] = SourceFile.Create(existing.Directory, existing.FileName, content);
+        _files[document] = SourceFile.Create(document.GetFileSystemPath(), content);
     }
 
     public void Update(DocumentUri document)

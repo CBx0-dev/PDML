@@ -11,7 +11,7 @@ internal sealed class CompileSettings : BaseCommandSettings
     
     [CommandOption("--dll-path")]
     [Description("Add a folder path to lookup generator DLLs")]
-    public string[]? DllFolders { get; init; }
+    public string[]? DllPaths { get; init; }
 
     [CommandOption("--stdin")]
     [Description("Reads the <stdin> as input and tries to parse it")]
@@ -23,7 +23,7 @@ internal sealed class CompileSettings : BaseCommandSettings
 
     [CommandOption("-p <VALUE>")]
     [Description("Options to pass to the generator")]
-    public ILookup<string, string>? Properties { get; init; }
+    public Dictionary<string, string>? Properties { get; init; }
 
     [CommandOption("-o|--output")]
     [Description("The output directory")]

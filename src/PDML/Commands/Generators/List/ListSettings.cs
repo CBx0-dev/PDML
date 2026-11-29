@@ -7,6 +7,6 @@ internal sealed class ListSettings : BaseCommandSettings
 {
     [CommandOption("--dll-path <path>")]
     [Description("Add a folder path to lookup generator DLLs")]
-    public string[]? DllFolders { get; init; }
+    public string[]? DllPaths { get; init; }
 
 }
